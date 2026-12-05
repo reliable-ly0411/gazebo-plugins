@@ -4,7 +4,7 @@ set -euo pipefail
 
 state=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 prefix=$(realpath -- "$state/../..")
-base=${GAZEBO_PLUGINS_GUI_CONFIG:-"${GZ_HOMEDIR:-$HOME/.gz}/sim/10/gui.config"}
+base=${GAZEBO_PLUGINS_GUI_CONFIG:-"${GZ_HOMEDIR:-$HOME}/.gz/sim/10/gui.config"}
 if [[ ! -f "$base" ]]; then
   if [[ -n "${GAZEBO_PLUGINS_GUI_CONFIG:-}" ]]; then
     printf 'Gazebo GUI config does not exist: %s\n' "$base" >&2
