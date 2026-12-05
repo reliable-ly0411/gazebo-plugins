@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+state=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+prefix=$(realpath -- "$state/../..")
+base=${GAZEBO_PLUGINS_GUI_CONFIG:-"${GZ_HOMEDIR:-$HOME/.gz}/sim/10/gui.config"}
+if [[ ! -f "$base" ]]; then
+  if [[ -n "${GAZEBO_PLUGINS_GUI_CONFIG:-}" ]]; then
+    printf 'Gazebo GUI config does not exist: %s\n' "$base" >&2
+    exit 1
+  fi
+  base="$state/stock-gui.config"
+fi
+for arg in "$@"; do
+  case "$arg" in
+    --gui-config|--gui-config=*)
+      printf 'Set GAZEBO_PLUGINS_GUI_CONFIG to use a custom base layout.\n' >&2
+      exit 2
+      ;;
+  esac
+done
+
+config=$(mktemp --suffix=.config)
+trap 'rm -f -- "$config"' EXIT
+cat -- "$base" > "$config"
+if ! grep -Eq "filename[[:space:]]*=[[:space:]]*[\"']GazeboZhCn[\"']" "$base"; then
+  printf '\n' >> "$config"
+  cat -- "$state/plugin.config" >> "$config"
+fi
+export PATH="$prefix/bin:$PATH"
+export GZ_CONFIG_PATH="$prefix/share/gz"
+export GZ_GUI_PLUGIN_PATH="$state${GZ_GUI_PLUGIN_PATH:+:$GZ_GUI_PLUGIN_PATH}"
+"$prefix/bin/gz" sim --gui-config "$config" "$@"

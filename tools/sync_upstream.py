@@ -17,6 +17,7 @@ GIT_URL = f"https://github.com/{REPO}.git"
 TAG_PATTERN = re.compile(r"gz-sim10_(10)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 PLUGINS = {"advanced-lift-drag": "src/systems/advanced_lift_drag"}
+LOCAL_DOCS = {"README.md"}
 
 
 def download(url):
@@ -103,7 +104,8 @@ def write_snapshot(name, source, tag, commit, check):
             raise
 
     existing = {path.relative_to(directory).as_posix(): path
-                for path in directory.rglob("*") if path.is_file()}
+                for path in directory.rglob("*")
+                if path.is_file() and path.relative_to(directory).as_posix() not in LOCAL_DOCS}
     if check:
         if files.keys() != existing.keys() or any(
             existing[path].read_bytes() != data for path, data in files.items()

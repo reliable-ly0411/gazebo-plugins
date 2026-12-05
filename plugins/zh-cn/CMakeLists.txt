@@ -24,3 +24,8 @@ qt_add_resources(GazeboZhCn "gazebo_zh_cn_plugin"
   PREFIX "/GazeboZhCn"
   FILES GazeboZhCn.qml
 )
+
+set_target_properties(GazeboZhCn PROPERTIES
+  INSTALL_RPATH "$ORIGIN/../../lib"
+)
+install(TARGETS GazeboZhCn LIBRARY DESTINATION zh-cn)

@@ -24,3 +24,8 @@ target_link_libraries(EntityContextMenu PRIVATE
   gz-gui::gz-gui gz-rendering::gz-rendering gz-sim::gz-sim-gui gz-transport::gz-transport
   Qt6::Core Qt6::Qml Qt6::Quick
 )
+
+set_target_properties(EntityContextMenu PROPERTIES
+  INSTALL_RPATH "$ORIGIN/../../../.."
+)
+install(TARGETS EntityContextMenu LIBRARY DESTINATION tail-orbit)
