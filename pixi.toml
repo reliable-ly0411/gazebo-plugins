@@ -1,0 +1,8 @@
+[workspace]
+name = "gazebo-jetty"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+gz-jetty = "1.*"
+gz-sim = "10.*"

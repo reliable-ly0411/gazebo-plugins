@@ -1,0 +1,44 @@
+name: Sync Gazebo upstream plugins
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Prepare a review branch for a new stable tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/sync_upstream.py
+          git add -- upstream/
+          if git diff --cached --quiet; then
+            echo 'The upstream snapshot is up to date.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          tag=$(python3 -c 'import json; print(json.load(open("upstream/advanced-lift-drag/UPSTREAM.json"))["tag"])')
+          branch="upstream-sync/$tag"
+          existing=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -z "$existing" ]]; then
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Sync selected Gazebo plugins from $tag"
+            git push --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
+          fi
+          printf '[Review %s](%s/%s/compare/%s...%s?expand=1)\n' \
+            "$tag" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$branch" \
+            >> "$GITHUB_STEP_SUMMARY"

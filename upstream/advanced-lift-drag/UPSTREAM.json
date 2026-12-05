@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/gazebosim/gz-sim",
+  "tag": "gz-sim10_10.7.0",
+  "commit": "5f8d9735489a9288347354f2134010570817fd03",
+  "path": "src/systems/advanced_lift_drag",
+  "sha256": {
+    "AdvancedLiftDrag.cc": "9e306c967782ebe1297b8d5a84cbbbc9c33e8533676ab035719aa72d56ca3969",
+    "AdvancedLiftDrag.hh": "6d4cb60e87a477b563f506a4d5f76448566ee50ae46e530d6315cc2c13321ce4",
+    "CMakeLists.txt": "7c76388dc6ead8056d591e3a9947c68d3693270edb09823e26f9d52a7fb1ddae"
+  }
+}
