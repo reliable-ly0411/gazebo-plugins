@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/gazebosim/gz-sim",
+  "tag": "gz-sim10_10.7.0",
+  "commit": "5f8d9735489a9288347354f2134010570817fd03",
+  "path": "examples/worlds/advanced_lift_drag_system.sdf",
+  "sha256": {
+    "advanced_lift_drag_system.sdf": "107d70dcded44b1964ab75398853841635ab8427a454518a21e66c599efad2d9"
+  }
+}

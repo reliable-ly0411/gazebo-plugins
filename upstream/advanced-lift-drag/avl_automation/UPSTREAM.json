@@ -1,0 +1,21 @@
+{
+  "repository": "https://github.com/PX4/PX4-gazebo-models",
+  "px4": {
+    "repository": "https://github.com/PX4/PX4-Autopilot",
+    "tag": "v1.18.0",
+    "commit": "935addf1d6bec6e955b155494a52e7eb4b750eb3",
+    "submodule_path": "Tools/simulation/gz"
+  },
+  "commit": "bb0b9cf974acf4f1bcb5f5fcf80b88841562dea9",
+  "path": "tools/avl_automation",
+  "sha256": {
+    "README.md": "570e6dbbaf5a361e0b06689a048f82fb599f9c780834ae5c51cc0e2d51de9c81",
+    "avl_out_parse.py": "f84c28950981f61911ec3dc4297e329ad128fc51c3176a4ca16655aca2cc4098",
+    "avl_steps.txt": "e69c7be3d3b95eb3962e31a98298f14214839f178604674055981261969f6dae",
+    "input.yml": "5b4c122242d8fea5ea7f6902723628f657cc1fa39271ab4cd31f5c0818a712cc",
+    "input_avl.py": "055a4960b677af761a61b9a921b60719d5b3eb15a88fae8bff3ec23494ab8693",
+    "process.sh": "e2efbd63a469e828a74c352099ef498622f07430f245224db6abdc47ab4a185b",
+    "templates/advanced_lift_drag_template.sdf": "8d3bf4314592fbd7f68bb6ba3364baaf8fabbc9f374946f699e707291b3c7863",
+    "templates/control_surface.sdf": "9a444f00c4b04444373bdabc7dd8cee2cf244b82ce678e8dc2369eef0d91ef74"
+  }
+}

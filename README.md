@@ -25,6 +25,6 @@ python3 tools/package_jetty.py --prefix "$PWD/.pixi/envs/default"
 
 首次发行从 1.0.0 开始，约定的公开接口包括安装和回退命令、`--prefix`、`gz-jetty-zh` 启动器及 `GAZEBO_PLUGINS_GUI_CONFIG`。二进制包的目标 ABI 和依赖构建见包内 `manifest.json`。
 
-[同步工作流](.github/workflows/sync-upstream.yml) 每周及手动触发时检查 Gazebo Sim 10 的稳定标签。新版本生成 `upstream-sync/<标签>` 审阅分支。手动验证当前镜像可执行 `python3 tools/sync_upstream.py --check --tag gz-sim10_10.7.0`。
+[同步工作流](.github/workflows/sync-upstream.yml) 每周及手动触发时分别检查 Gazebo Sim 10 和 PX4 1.18 的稳定标签。Gazebo 标签决定气动系统和官方示例世界的版本，PX4 标签固定 AVL Automation 所在模型库的子模块提交。新版本生成审阅分支。手动验证当前镜像可执行 `python3 tools/sync_upstream.py --check --tag gz-sim10_10.7.0 --px4-tag v1.18.0`。
 
 本仓库采用 [Apache 2.0](LICENSE)。上游镜像沿用原标签与许可。

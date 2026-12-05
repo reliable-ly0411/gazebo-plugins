@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - name: Prepare a review branch for a new stable tag
+      - name: Prepare a review branch for new upstream tags
         shell: bash
         run: |
           set -euo pipefail
@@ -30,15 +30,16 @@ jobs:
             exit 0
           fi
 
-          tag=$(python3 -c 'import json; print(json.load(open("upstream/advanced-lift-drag/UPSTREAM.json"))["tag"])')
-          branch="upstream-sync/$tag"
+          gazebo_tag=$(python3 -c 'import json; print(json.load(open("upstream/advanced-lift-drag/UPSTREAM.json"))["tag"])')
+          px4_tag=$(python3 -c 'import json; print(json.load(open("upstream/advanced-lift-drag/avl_automation/UPSTREAM.json"))["px4"]["tag"])')
+          branch="upstream-sync/${gazebo_tag}_px4-${px4_tag}"
           existing=$(git ls-remote --heads origin "refs/heads/$branch")
           if [[ -z "$existing" ]]; then
             git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "Sync selected Gazebo plugins from $tag"
+              commit -m "Sync advanced aerodynamics from $gazebo_tag and PX4 $px4_tag"
             git push --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
           fi
-          printf '[Review %s](%s/%s/compare/%s...%s?expand=1)\n' \
-            "$tag" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$branch" \
+          printf '[Review %s and PX4 %s](%s/%s/compare/%s...%s?expand=1)\n' \
+            "$gazebo_tag" "$px4_tag" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$branch" \
             >> "$GITHUB_STEP_SUMMARY"
