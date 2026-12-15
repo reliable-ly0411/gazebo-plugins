@@ -4,7 +4,7 @@
 
 - **标准 Qt 词库（[gazebo_zh_CN.ts](gazebo_zh_CN.ts)）**：**134 项**译文（覆盖 **26 个** Qt 上下文），覆盖上游全部可静态翻译的 `qsTr()` 字符串。
 - **Qt 6 内置词库（可选加载）**：自动加载环境自带的 `qtbase_zh_CN` 与 `qtdeclarative_zh_CN`，汉化文件／颜色／确认对话框与文本框右键菜单。
-- **运行时 QML 界面词库（[ui_strings_zh_CN.json](ui_strings_zh_CN.json)）**：**365 项**（`268 exact` + `97 controls_only`）+ 7 类动态模板规则，在不修改 `libgz-gui.so` 等官方库的前提下，将上游未包裹 `qsTr()` 的硬编码英文界面一并汉化，同时跳过可编辑输入框内容与实体树中的用户模型／连杆名称。
+- **运行时 QML 界面词库（[ui_strings_zh_CN.json](ui_strings_zh_CN.json)）**：**547 项**（`394 exact` + `153 controls_only`）+ 10 类动态模板规则，在不修改 `libgz-gui.so` 等官方库的前提下，将上游未包裹 `qsTr()` 的硬编码英文界面（含 54 个插件列表项、124 个组件名、工具提示与带缩进空格的检查器标签）一并汉化，同时跳过可编辑输入框内容与实体树中的用户模型／连杆名称。
 
 ## 翻译覆盖范围
 
