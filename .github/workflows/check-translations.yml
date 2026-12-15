@@ -1,0 +1,27 @@
+name: Check translations and tooling
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-ts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce3dd # v6.0.2
+      - name: Validate Simplified Chinese .ts catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/check_ts.py plugins/zh-cn/gazebo_zh_CN.ts --verify-local-dir plugins/tail-orbit
+      - name: Syntax check Python tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/check_ts.py tools/package_jetty.py tools/sync_upstream.py packaging/jetty_plugins.py
