@@ -4,6 +4,7 @@
 
 import argparse
 from collections import Counter
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -63,12 +64,57 @@ def parse_upstream_ts(ts_path: Path) -> dict[str, set[str]]:
     return found
 
 
+def validate_ui_json(json_path: Path) -> tuple[list[str], int, int]:
+    errors: list[str] = []
+
+    def no_dups(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                errors.append(f"{json_path}: duplicate JSON key {k!r}")
+            obj[k] = v
+        return obj
+
+    try:
+        data = json.loads(json_path.read_text(encoding="utf-8"), object_pairs_hook=no_dups)
+    except Exception as exc:
+        return [f"{json_path}: JSON parse failed: {exc}"], 0, 0
+
+    if not isinstance(data, dict):
+        return [f"{json_path}: top-level JSON must be an object"], 0, 0
+
+    allowed_sections = {"exact", "controls_only"}
+    unknown = set(data.keys()) - allowed_sections
+    if unknown:
+        errors.append(f"{json_path}: unexpected sections {sorted(unknown)}")
+
+    exact = data.get("exact", {})
+    controls = data.get("controls_only", {})
+    for sec_name, sec in (("exact", exact), ("controls_only", controls)):
+        if not isinstance(sec, dict):
+            errors.append(f"{json_path}: section {sec_name!r} must be an object")
+            continue
+        for k, v in sec.items():
+            if not isinstance(k, str) or not k.strip():
+                errors.append(f"{json_path}[{sec_name}]: empty source key")
+            if not isinstance(v, str) or not v.strip():
+                errors.append(f"{json_path}[{sec_name}]: empty translation for {k!r}")
+
+    if isinstance(exact, dict) and isinstance(controls, dict):
+        overlap = sorted(set(exact.keys()) & set(controls.keys()))
+        for k in overlap:
+            errors.append(f"{json_path}: key {k!r} appears in both 'exact' and 'controls_only'")
+
+    return errors, len(exact) if isinstance(exact, dict) else 0, len(controls) if isinstance(controls, dict) else 0
+
+
 def validate_ts(
     ts_path: Path,
     source_dirs: list[Path],
     verify_local_dirs: list[Path],
     upstream_ts: Path | None,
     lrelease_bin: str | None,
+    ui_json: Path | None = None,
 ) -> int:
     errors: list[str] = []
 
@@ -187,6 +233,12 @@ def validate_ts(
             elif not qm_out.exists() or qm_out.stat().st_size == 0:
                 errors.append("lrelease produced an empty or missing .qm file")
 
+    ui_summary = ""
+    if ui_json is not None:
+        ui_errors, n_exact, n_ctrl = validate_ui_json(ui_json)
+        errors.extend(ui_errors)
+        ui_summary = f"; {ui_json} ({n_exact} exact, {n_ctrl} controls_only)"
+
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
@@ -194,7 +246,7 @@ def validate_ts(
         return 1
 
     print(
-        f"OK: {ts_path} validated ({len(seen_contexts)} contexts, {len(entries)} entries)"
+        f"OK: {ts_path} validated ({len(seen_contexts)} contexts, {len(entries)} entries){ui_summary}"
     )
     return 0
 
@@ -234,6 +286,12 @@ def main() -> int:
         default=None,
         help="Optional path to Qt lrelease binary to verify .qm compilation.",
     )
+    parser.add_argument(
+        "--ui-json",
+        type=Path,
+        default=None,
+        help="Optional runtime UI dictionary JSON file to validate.",
+    )
     args = parser.parse_args()
     return validate_ts(
         args.ts_file,
@@ -241,6 +299,7 @@ def main() -> int:
         args.verify_local_dir,
         args.upstream_ts,
         args.lrelease,
+        args.ui_json,
     )
 
 

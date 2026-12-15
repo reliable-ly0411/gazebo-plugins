@@ -22,6 +22,7 @@
 pixi install --locked
 python3 tools/check_ts.py plugins/zh-cn/gazebo_zh_CN.ts \
   --verify-local-dir plugins/tail-orbit \
+  --ui-json plugins/zh-cn/ui_strings_zh_CN.json \
   --lrelease "$PWD/.pixi/envs/default/bin/lrelease6"
 python3 tools/package_jetty.py --prefix "$PWD/.pixi/envs/default"
 ```
