@@ -4,6 +4,7 @@
 #include <cstring>
 #include <memory>
 
+#include <QChildEvent>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QFile>
@@ -12,7 +13,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibraryInfo>
-#include <QMetaMethod>
 #include <QMetaObject>
 #include <QMetaProperty>
 #include <QObject>
@@ -78,43 +78,47 @@ bool classNameStartsWith(const QObject *_obj, const char *_prefix)
   return std::strncmp(name, _prefix, std::strlen(_prefix)) == 0;
 }
 
-bool isEditableTextControl(const QObject *_obj)
+bool isInternalMirrorLabel(const QMetaObject *_meta)
 {
-  const QMetaObject *meta = _obj->metaObject();
-  return classNameMatches(meta, "QQuickTextInput") ||
-         classNameMatches(meta, "QQuickTextEdit") ||
-         classNameMatches(meta, "QQuickTextField") ||
-         classNameMatches(meta, "QQuickTextArea") ||
-         classNameMatches(meta, "QQuickSpinBox") ||
-         classNameMatches(meta, "QQuickComboBox");
+  // QQuickIconLabel, QQuickMnemonicLabel, and QQuickPopupItem mirror their
+  // parent control's text/title; writing them directly causes redundant churn.
+  const char *name = _meta->className();
+  return std::strcmp(name, "QQuickIconLabel") == 0 ||
+         std::strcmp(name, "QQuickMnemonicLabel") == 0 ||
+         std::strcmp(name, "QQuickPopupItem") == 0;
 }
 
-bool isSafeShortControl(const QObject *_obj)
+bool isEditableTextControl(const QMetaObject *_meta)
 {
-  const QMetaObject *meta = _obj->metaObject();
-  return classNameMatches(meta, "QQuickAbstractButton") ||
-         classNameMatches(meta, "QQuickMenuItem") ||
-         classNameMatches(meta, "QQuickAction") ||
-         classNameMatches(meta, "QQuickToolTip") ||
-         classNameMatches(meta, "QQuickToolTipAttached") ||
-         classNameMatches(meta, "QQuickPopup") ||
-         classNameMatches(meta, "QQuickAbstractDialog") ||
-         classNameMatches(meta, "QQuickGroupBox") ||
-         classNameMatches(meta, "QWindow");
+  return classNameMatches(_meta, "QQuickTextInput") ||
+         classNameMatches(_meta, "QQuickTextEdit") ||
+         classNameMatches(_meta, "QQuickTextField") ||
+         classNameMatches(_meta, "QQuickTextArea") ||
+         classNameMatches(_meta, "QQuickSpinBox") ||
+         classNameMatches(_meta, "QQuickComboBox");
 }
 
-bool isInsideEntityTreeDataRow(const QObject *_obj)
+bool isSafeShortControl(const QMetaObject *_meta)
 {
-  // Avoid translating user-defined entity/model/link names in EntityTree rows,
-  // while still allowing Menu/Popup/MenuItem/ToolTip/header text inside EntityTree.
-  if (isSafeShortControl(_obj))
+  return classNameMatches(_meta, "QQuickAbstractButton") ||
+         classNameMatches(_meta, "QQuickMenuItem") ||
+         classNameMatches(_meta, "QQuickAction") ||
+         classNameMatches(_meta, "QQuickToolTip") ||
+         classNameMatches(_meta, "QQuickToolTipAttached") ||
+         classNameMatches(_meta, "QQuickPopup") ||
+         classNameMatches(_meta, "QQuickAbstractDialog") ||
+         classNameMatches(_meta, "QQuickGroupBox") ||
+         classNameMatches(_meta, "QWindow");
+}
+
+bool isInsideEntityTreeDataRow(const QObject *_obj, const QMetaObject *_meta)
+{
+  if (isSafeShortControl(_meta))
     return false;
 
   const QObject *cur = _obj;
   for (int depth = 0; depth < 16 && cur != nullptr; ++depth)
   {
-    // If we cross a popup/menu boundary (e.g. EntityTree's Add-Entity Menu),
-    // we are in a menu, not in an entity data row.
     if (cur->metaObject() &&
         (classNameMatches(cur->metaObject(), "QQuickPopup") ||
          classNameMatches(cur->metaObject(), "QQuickMenu")))
@@ -122,9 +126,8 @@ bool isInsideEntityTreeDataRow(const QObject *_obj)
       return false;
     }
     if (classNameStartsWith(cur, "EntityTree_QMLTYPE"))
-    {
       return true;
-    }
+
     const auto *item = qobject_cast<const QQuickItem *>(cur);
     cur = (item && item->parentItem())
               ? static_cast<const QObject *>(item->parentItem())
@@ -178,15 +181,13 @@ class RuntimeUiTranslator : public QObject
 
     this->debounceTimer = new QTimer(this);
     this->debounceTimer->setSingleShot(true);
-    this->debounceTimer->setInterval(25);
+    this->debounceTimer->setInterval(120);
     QObject::connect(this->debounceTimer, &QTimer::timeout, this,
                      [this]() { this->sweepAll(); });
 
-    this->periodicTimer = new QTimer(this);
-    this->periodicTimer->setInterval(400);
-    QObject::connect(this->periodicTimer, &QTimer::timeout, this,
-                     [this]() { this->sweepAll(); });
-    this->periodicTimer->start();
+    // One-shot delayed sweep to catch asynchronously loaded startup plugins
+    // without running a continuous polling loop.
+    QTimer::singleShot(800, this, [this]() { this->sweepAll(); });
   }
 
   public: bool loaded() const
@@ -207,23 +208,28 @@ class RuntimeUiTranslator : public QObject
 
   protected: bool eventFilter(QObject *_watched, QEvent *_event) override
   {
-    switch (_event->type())
+    if (this->inGuard)
+      return QObject::eventFilter(_watched, _event);
+
+    const QEvent::Type type = _event->type();
+    if (type == QEvent::Show)
     {
-      case QEvent::Show:
-      case QEvent::Polish:
-      case QEvent::ChildAdded:
-      case QEvent::HoverEnter:
+      if (qobject_cast<QWindow *>(_watched) ||
+          classNameMatches(_watched->metaObject(), "QQuickPopup"))
       {
-        if (qobject_cast<QWindow *>(_watched) ||
-            qobject_cast<QQuickItem *>(_watched) ||
-            classNameMatches(_watched->metaObject(), "QQuickPopup"))
-        {
-          this->scheduleSweep();
-        }
-        break;
+        this->scheduleSweep();
       }
-      default:
-        break;
+    }
+    else if (type == QEvent::ChildAdded)
+    {
+      const auto *ce = static_cast<const QChildEvent *>(_event);
+      QObject *child = ce->child();
+      if (child && !this->hookedObjects.contains(child) &&
+          (qobject_cast<QQuickItem *>(child) ||
+           classNameMatches(child->metaObject(), "QQuickPopup")))
+      {
+        this->scheduleSweep();
+      }
     }
     return QObject::eventFilter(_watched, _event);
   }
@@ -273,7 +279,6 @@ class RuntimeUiTranslator : public QObject
         return ctrlIt.value();
     }
 
-    // Dynamic hardcoded templates in upstream Gazebo Jetty QML.
     static const QRegularExpression kEntityRe(QStringLiteral("^Entity (\\d+)$"));
     if (auto m = kEntityRe.match(_text); m.hasMatch())
       return QStringLiteral("实体 ") + m.captured(1);
@@ -380,13 +385,10 @@ class RuntimeUiTranslator : public QObject
     if (_text.isEmpty())
       return {};
 
-    // Try direct match first.
     QString direct = this->lookupCore(_text, _allowShortControl);
     if (!direct.isEmpty())
       return direct;
 
-    // Preserve leading/trailing horizontal spaces used for indentation in
-    // Gazebo QML (e.g. "      Color", " Specular", "Mass (kg) ").
     int leadLen = 0;
     while (leadLen < _text.size() && _text.at(leadLen) == QLatin1Char(' '))
       ++leadLen;
@@ -400,23 +402,21 @@ class RuntimeUiTranslator : public QObject
       const QString core = _text.mid(leadLen, _text.size() - leadLen - trailLen);
       QString coreTrans = this->lookupCore(core, _allowShortControl);
       if (!coreTrans.isEmpty())
-      {
         return _text.left(leadLen) + coreTrans + _text.right(trailLen);
-      }
     }
 
     return {};
   }
 
   private: void tryTranslateProperty(QObject *_obj,
+                                     const QMetaObject *_meta,
                                      const char *_propName,
                                      bool _allowShortControl)
   {
-    const QMetaObject *meta = _obj->metaObject();
-    const int idx = meta->indexOfProperty(_propName);
+    const int idx = _meta->indexOfProperty(_propName);
     if (idx < 0)
       return;
-    const QMetaProperty prop = meta->property(idx);
+    const QMetaProperty prop = _meta->property(idx);
     if (!prop.isReadable() || !prop.isWritable() ||
         prop.metaType().id() != QMetaType::QString)
       return;
@@ -434,7 +434,7 @@ class RuntimeUiTranslator : public QObject
     else if (this->auditMode && hasAsciiLetters(current))
     {
       const QString key =
-          QString::fromLatin1(meta->className()) + QLatin1Char(':') +
+          QString::fromLatin1(_meta->className()) + QLatin1Char(':') +
           QString::fromLatin1(_propName) + QLatin1Char('=') + current;
       if (!this->auditedStrings.contains(key))
       {
@@ -444,22 +444,35 @@ class RuntimeUiTranslator : public QObject
     }
   }
 
-  private: void handleToolTipAttached(QObject *_attached)
+  private: void registerHooked(QObject *_obj)
+  {
+    this->hookedObjects.insert(_obj);
+    QObject::connect(_obj, &QObject::destroyed, this,
+                     [this](QObject *_dead) { this->hookedObjects.remove(_dead); });
+  }
+
+  private: void handleToolTipAttached(QObject *_attached, bool _onVisibleEvent)
   {
     if (!_attached)
       return;
 
     const QMetaObject *meta = _attached->metaObject();
-    // Translate the shared QQuickToolTip popup if already instantiated.
-    const int ttIdx = meta->indexOfProperty("toolTip");
-    if (ttIdx >= 0)
+
+    // Only access the lazy `toolTip` popup property when the tooltip actually
+    // becomes visible (avoid eagerly instantiating popups during startup).
+    if (_onVisibleEvent && _attached->property("visible").toBool())
     {
-      if (QObject *popup = meta->property(ttIdx).read(_attached).value<QObject *>())
-        this->translateObject(popup);
+      const int ttIdx = meta->indexOfProperty("toolTip");
+      if (ttIdx >= 0)
+      {
+        if (QObject *popup =
+                meta->property(ttIdx).read(_attached).value<QObject *>())
+        {
+          this->translateObject(popup);
+        }
+      }
     }
 
-    // For static (non-toggling) ToolTip.text bindings, translate directly on
-    // the attached object too so even first-frame hover renders Chinese.
     const int textIdx = meta->indexOfProperty("text");
     if (textIdx >= 0)
     {
@@ -476,108 +489,88 @@ class RuntimeUiTranslator : public QObject
             prop.write(_attached, translated);
             ++this->translatedCount;
           }
-          else if (this->auditMode && hasAsciiLetters(current))
-          {
-            const QString key =
-                QStringLiteral("QQuickToolTipAttached:text=") + current;
-            if (!this->auditedStrings.contains(key))
-            {
-              this->auditedStrings.insert(key);
-              gzdbg << "GazeboZhCn[AUDIT] " << key.toStdString() << "\n";
-            }
-          }
         }
       }
     }
 
-    if (!_attached->property("_gzZhCnHooked").toBool())
+    if (!this->hookedObjects.contains(_attached))
     {
-      _attached->setProperty("_gzZhCnHooked", true);
+      this->registerHooked(_attached);
       if (meta->indexOfSignal("visibleChanged()") >= 0)
       {
         QObject::connect(_attached, SIGNAL(visibleChanged()),
-                         this, SLOT(onToolTipAttachedChanged()));
+                         this, SLOT(onToolTipAttachedVisible()));
       }
       if (meta->indexOfSignal("textChanged()") >= 0)
       {
         QObject::connect(_attached, SIGNAL(textChanged()),
-                         this, SLOT(onToolTipAttachedChanged()));
+                         this, SLOT(onToolTipAttachedText()));
       }
     }
   }
 
   private: void translateObject(QObject *_obj)
   {
-    if (!_obj || this->inGuard)
+    if (!_obj)
       return;
 
     const QMetaObject *meta = _obj->metaObject();
-    if (!meta)
+    if (!meta || isInternalMirrorLabel(meta))
       return;
 
     if (std::strcmp(meta->className(), "QQuickToolTipAttached") == 0)
     {
-      this->inGuard = true;
-      this->handleToolTipAttached(_obj);
-      this->inGuard = false;
+      this->handleToolTipAttached(_obj, false);
       return;
     }
 
-    this->inGuard = true;
-
-    const bool editable = isEditableTextControl(_obj);
-    const bool inEntityRow = isInsideEntityTreeDataRow(_obj);
+    const bool editable = isEditableTextControl(meta);
+    const bool inEntityRow = isInsideEntityTreeDataRow(_obj, meta);
     const bool allowShort =
-        isSafeShortControl(_obj) ||
+        isSafeShortControl(meta) ||
         (!inEntityRow &&
          (classNameMatches(meta, "QQuickText") ||
           classNameMatches(meta, "QQuickLabel")));
 
     if (!editable)
     {
-      if (!inEntityRow)
-        this->tryTranslateProperty(_obj, "text", allowShort);
-      else
-        this->tryTranslateProperty(_obj, "text", false);
+      this->tryTranslateProperty(_obj, meta, "text", !inEntityRow && allowShort);
     }
 
-    this->tryTranslateProperty(_obj, "placeholderText", true);
-    this->tryTranslateProperty(_obj, "title", true);
+    this->tryTranslateProperty(_obj, meta, "placeholderText", true);
+    this->tryTranslateProperty(_obj, meta, "title", true);
 
-    this->inGuard = false;
-
-    this->hookObjectSignals(_obj);
+    this->hookObjectSignals(_obj, meta);
   }
 
-  private: void hookObjectSignals(QObject *_obj)
+  private: void hookObjectSignals(QObject *_obj, const QMetaObject *_meta)
   {
-    if (_obj->property("_gzZhCnHooked").toBool())
+    if (this->hookedObjects.contains(_obj))
       return;
 
-    const QMetaObject *meta = _obj->metaObject();
-    const bool isTooltip = classNameMatches(meta, "QQuickToolTip");
-    const bool isPopup = classNameMatches(meta, "QQuickPopup");
-    const bool isDelegate = classNameMatches(meta, "QQuickItemDelegate") ||
-                            classNameMatches(meta, "QQuickMenuItem") ||
-                            classNameMatches(meta, "QQuickText") ||
-                            classNameMatches(meta, "QQuickLabel");
-    const bool hasTitle = meta->indexOfSignal("titleChanged()") >= 0;
-    const bool hasText = meta->indexOfSignal("textChanged()") >= 0 ||
-                         meta->indexOfSignal("textChanged(QString)") >= 0;
+    const bool isTooltip = classNameMatches(_meta, "QQuickToolTip");
+    const bool isPopup = classNameMatches(_meta, "QQuickPopup");
+    const bool isDelegate = classNameMatches(_meta, "QQuickItemDelegate") ||
+                            classNameMatches(_meta, "QQuickMenuItem") ||
+                            classNameMatches(_meta, "QQuickText") ||
+                            classNameMatches(_meta, "QQuickLabel");
+    const bool hasTitle = _meta->indexOfSignal("titleChanged()") >= 0;
+    const bool hasText = _meta->indexOfSignal("textChanged()") >= 0 ||
+                         _meta->indexOfSignal("textChanged(QString)") >= 0;
 
     if (!isTooltip && !isPopup && !isDelegate && !hasTitle)
       return;
 
-    _obj->setProperty("_gzZhCnHooked", true);
+    this->registerHooked(_obj);
 
-    if (hasText && !isEditableTextControl(_obj))
+    if (hasText && !isEditableTextControl(_meta))
     {
-      if (meta->indexOfSignal("textChanged()") >= 0)
+      if (_meta->indexOfSignal("textChanged()") >= 0)
       {
         QObject::connect(_obj, SIGNAL(textChanged()),
                          this, SLOT(onWatchedChanged()));
       }
-      else if (meta->indexOfSignal("textChanged(QString)") >= 0)
+      else if (_meta->indexOfSignal("textChanged(QString)") >= 0)
       {
         QObject::connect(_obj, SIGNAL(textChanged(QString)),
                          this, SLOT(onWatchedChanged()));
@@ -585,12 +578,12 @@ class RuntimeUiTranslator : public QObject
     }
     if (isTooltip)
     {
-      if (meta->indexOfSignal("visibleChanged()") >= 0)
+      if (_meta->indexOfSignal("visibleChanged()") >= 0)
       {
         QObject::connect(_obj, SIGNAL(visibleChanged()),
                          this, SLOT(onWatchedChanged()));
       }
-      if (meta->indexOfSignal("aboutToShow()") >= 0)
+      if (_meta->indexOfSignal("aboutToShow()") >= 0)
       {
         QObject::connect(_obj, SIGNAL(aboutToShow()),
                          this, SLOT(onWatchedChanged()));
@@ -598,12 +591,12 @@ class RuntimeUiTranslator : public QObject
     }
     if (isPopup && !isTooltip)
     {
-      if (meta->indexOfSignal("aboutToShow()") >= 0)
+      if (_meta->indexOfSignal("aboutToShow()") >= 0)
       {
         QObject::connect(_obj, SIGNAL(aboutToShow()),
                          this, SLOT(onPopupShown()));
       }
-      if (meta->indexOfSignal("opened()") >= 0)
+      if (_meta->indexOfSignal("opened()") >= 0)
       {
         QObject::connect(_obj, SIGNAL(opened()),
                          this, SLOT(onPopupShown()));
@@ -637,14 +630,20 @@ class RuntimeUiTranslator : public QObject
         this->walkObject(child, _visited);
     }
 
-    for (const char *subProp : {"contentItem", "popupItem", "header", "footer"})
+    const QMetaObject *meta = _obj->metaObject();
+    if (meta &&
+        (classNameMatches(meta, "QQuickPopup") ||
+         classNameMatches(meta, "QQuickDialog")) &&
+        !classNameMatches(meta, "QQuickToolTip"))
     {
-      const QMetaObject *meta = _obj->metaObject();
-      const int idx = meta->indexOfProperty(subProp);
-      if (idx >= 0)
+      for (const char *subProp : {"contentItem", "header", "footer"})
       {
-        if (QObject *sub = meta->property(idx).read(_obj).value<QObject *>())
-          this->walkObject(sub, _visited);
+        const int idx = meta->indexOfProperty(subProp);
+        if (idx >= 0)
+        {
+          if (QObject *sub = meta->property(idx).read(_obj).value<QObject *>())
+            this->walkObject(sub, _visited);
+        }
       }
     }
 
@@ -655,9 +654,10 @@ class RuntimeUiTranslator : public QObject
 
   public: void sweepAll()
   {
-    if (!this->loaded())
+    if (!this->loaded() || this->inGuard)
       return;
 
+    this->inGuard = true;
     QSet<const QObject *> visited;
     visited.reserve(512);
 
@@ -674,6 +674,7 @@ class RuntimeUiTranslator : public QObject
           this->walkObject(root, visited);
       }
     }
+    this->inGuard = false;
 
     if (this->translatedCount > this->lastLoggedCount)
     {
@@ -685,33 +686,60 @@ class RuntimeUiTranslator : public QObject
 
   private Q_SLOTS: void onWatchedChanged()
   {
+    if (this->inGuard)
+      return;
     if (QObject *src = this->sender())
+    {
+      this->inGuard = true;
       this->translateObject(src);
+      this->inGuard = false;
+    }
   }
 
-  private Q_SLOTS: void onToolTipAttachedChanged()
+  private Q_SLOTS: void onToolTipAttachedVisible()
   {
+    if (this->inGuard)
+      return;
     if (QObject *src = this->sender())
-      this->handleToolTipAttached(src);
+    {
+      this->inGuard = true;
+      this->handleToolTipAttached(src, true);
+      this->inGuard = false;
+    }
+  }
+
+  private Q_SLOTS: void onToolTipAttachedText()
+  {
+    if (this->inGuard)
+      return;
+    if (QObject *src = this->sender())
+    {
+      this->inGuard = true;
+      this->handleToolTipAttached(src, false);
+      this->inGuard = false;
+    }
   }
 
   private Q_SLOTS: void onPopupShown()
   {
+    if (this->inGuard)
+      return;
     if (QObject *src = this->sender())
     {
+      this->inGuard = true;
       QSet<const QObject *> visited;
       this->walkObject(src, visited);
+      this->inGuard = false;
     }
-    this->scheduleSweep();
   }
 
   private:
     Q_OBJECT
     QHash<QString, QString> exactMap;
     QHash<QString, QString> controlMap;
+    QSet<const QObject *> hookedObjects;
     QSet<QString> auditedStrings;
     QTimer *debounceTimer{nullptr};
-    QTimer *periodicTimer{nullptr};
     bool inGuard{false};
     bool auditMode{false};
     int translatedCount{0};
