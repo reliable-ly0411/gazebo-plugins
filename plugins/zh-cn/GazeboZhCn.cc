@@ -303,6 +303,15 @@ class RuntimeUiTranslator : public QObject
     if (auto m = kTypePrefixRe.match(_text); m.hasMatch())
       return QStringLiteral("类型：") + m.captured(1);
 
+    if (_text.contains(QStringLiteral("Type name: ")) ||
+        _text.contains(QStringLiteral("Type Id: ")))
+    {
+      QString out = _text;
+      out.replace(QStringLiteral("Type name: "), QStringLiteral("类型名称："));
+      out.replace(QStringLiteral("Type Id: "), QStringLiteral("类型 ID："));
+      return out;
+    }
+
     static const QRegularExpression kOwnerPrefixRe(QStringLiteral("^Owner: (.*)$"));
     if (auto m = kOwnerPrefixRe.match(_text); m.hasMatch())
       return QStringLiteral("作者：") + m.captured(1);
